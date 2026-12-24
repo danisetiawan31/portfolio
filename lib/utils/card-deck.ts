@@ -1,17 +1,27 @@
-/** Where a project card sits on a phone: in the hero stack, docked, or landed. */
-export type DeckPlace = 'hero' | 'deck' | 'slot'
+/** Centre, width and tilt of a card. */
+export type Pose = { x: number; y: number; width: number; rotate: number }
 
-// Positions in the viewport, as a share of its height. Entering and leaving use
-// different lines so that a wavering finger does not make a card flicker.
-const DOCK = { enter: 0.12, leave: 0.2 }
-const LAND = { enter: 0.72, leave: 0.8 }
+/** Where a project card is on a phone, for one scroll position. */
+export type DeckStep =
+  | { place: 'hero' | 'deck' | 'slot' }
+  | {
+      place: 'flying'
+      from: 'hero' | 'deck'
+      to: 'deck' | 'slot'
+      /** 0 to 1, in step with the scroll. */
+      progress: number
+    }
 
-export function getDeckPlaces({
+// Where on the screen a flight starts and ends, as a share of its height: the
+// top of the hero stack for tucking away, the top of a slot for landing.
+const DOCK = { from: 0.55, to: 0 }
+const LAND = { from: 0.95, to: 0.55 }
+
+export function getDeckSteps({
   scrollTop,
   viewportHeight,
   stackTop,
   slotTops,
-  previous,
 }: {
   scrollTop: number
   viewportHeight: number
@@ -19,21 +29,54 @@ export function getDeckPlaces({
   stackTop: number
   /** Document position of each card's place in the grid. */
   slotTops: number[]
-  previous: DeckPlace[]
-}): DeckPlace[] {
-  const passed = (top: number, line: typeof DOCK, inside: boolean) =>
-    top - scrollTop < viewportHeight * (inside ? line.leave : line.enter)
+}): DeckStep[] {
+  // The scroll position at which `top` is `line` of the way down the screen.
+  const at = (top: number, line: number) =>
+    Math.max(0, top - viewportHeight * line)
+  const dockStart = at(stackTop, DOCK.from)
+  const dockEnd = at(stackTop, DOCK.to)
 
-  const wasDocked = previous.some((place) => place !== 'hero')
-  const docked = passed(stackTop, DOCK, wasDocked)
+  const flight = (
+    from: 'hero' | 'deck',
+    to: 'deck' | 'slot',
+    start: number,
+    end: number,
+  ): DeckStep => ({
+    place: 'flying',
+    from,
+    to,
+    progress: (scrollTop - start) / (end - start),
+  })
 
-  return slotTops.map((slotTop, index) => {
-    if (passed(slotTop, LAND, previous[index] === 'slot')) return 'slot'
-    return docked ? 'deck' : 'hero'
+  return slotTops.map((slotTop) => {
+    const landStart = at(slotTop, LAND.from)
+    const landEnd = at(slotTop, LAND.to)
+
+    if (scrollTop <= dockStart) return { place: 'hero' }
+    // The slot shows up before the stack is docked: no detour to the corner.
+    if (landStart < dockEnd) {
+      return scrollTop < landEnd
+        ? flight('hero', 'slot', dockStart, landEnd)
+        : { place: 'slot' }
+    }
+    if (scrollTop < dockEnd) {
+      return flight('hero', 'deck', dockStart, dockEnd)
+    }
+    if (scrollTop <= landStart) return { place: 'deck' }
+    return scrollTop < landEnd
+      ? flight('deck', 'slot', landStart, landEnd)
+      : { place: 'slot' }
   })
 }
 
-/** A finger or a wheel moves the page a little per event; anything more jumped. */
-export function isScrollJump(from: number, to: number, viewportHeight: number) {
-  return Math.abs(to - from) > viewportHeight * 0.75
+/** The pose part-way between two others, easing out of one and into the other. */
+export function mixPose(from: Pose, to: Pose, progress: number): Pose {
+  const eased = progress * progress * (3 - 2 * progress)
+  const mix = (a: number, b: number) => a + (b - a) * eased
+  return {
+    x: mix(from.x, to.x),
+    y: mix(from.y, to.y),
+    width: mix(from.width, to.width),
+    rotate: mix(from.rotate, to.rotate),
+  }
 }

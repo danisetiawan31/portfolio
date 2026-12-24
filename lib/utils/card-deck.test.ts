@@ -1,61 +1,92 @@
 import { describe, expect, it } from 'vitest'
-import { getDeckPlaces, isScrollJump, type DeckPlace } from './card-deck'
+import { getDeckSteps, mixPose } from './card-deck'
 
-// A phone 800px tall: the stack docks once it is within 96px of the top (leaves
-// past 160), a card lands below 576 (leaves past 640).
-const places = (scrollTop: number, previous: DeckPlace[] = []) =>
-  getDeckPlaces({
+// A phone 800px tall. The stack starts to tuck away when its top is 55% down the
+// screen (scroll 560) and is docked when it reaches the top (scroll 1000).
+const steps = (scrollTop: number) =>
+  getDeckSteps({
     scrollTop,
     viewportHeight: 800,
     stackTop: 1000,
     slotTops: [1500, 1900],
-    previous,
   })
 
-describe('getDeckPlaces', () => {
+describe('getDeckSteps', () => {
   it('leaves the cards in the hero at the top of the page', () => {
-    expect(places(0)).toEqual(['hero', 'hero'])
+    expect(steps(0)).toEqual([{ place: 'hero' }, { place: 'hero' }])
+    expect(steps(560)).toEqual([{ place: 'hero' }, { place: 'hero' }])
   })
 
-  it('keeps the stack whole until it is about to leave the screen', () => {
-    expect(places(903)).toEqual(['hero', 'hero'])
-    expect(places(905)).toEqual(['deck', 'deck'])
+  it('moves in step with the scroll while tucking into the corner', () => {
+    expect(steps(670)[1]).toEqual({
+      place: 'flying',
+      from: 'hero',
+      to: 'deck',
+      progress: 0.25,
+    })
+    expect(steps(890)[1]).toEqual({
+      place: 'flying',
+      from: 'hero',
+      to: 'deck',
+      progress: 0.75,
+    })
   })
 
-  it('lands one card at a time as its slot comes up', () => {
-    expect(places(925)).toEqual(['slot', 'deck'])
-    expect(places(1325)).toEqual(['slot', 'slot'])
+  it('flies the first card straight to its slot, skipping the corner', () => {
+    // Its slot comes up before the docking is over: from 560 to 1060.
+    expect(steps(810)[0]).toEqual({
+      place: 'flying',
+      from: 'hero',
+      to: 'slot',
+      progress: 0.5,
+    })
+    expect(steps(1060)[0]).toEqual({ place: 'slot' })
   })
 
-  it('does not flicker when the scroll wavers around the landing point', () => {
-    expect(places(900, ['deck', 'deck'])).toEqual(['deck', 'deck'])
-    expect(places(900, ['slot', 'deck'])).toEqual(['slot', 'deck'])
-    expect(places(859, ['slot', 'deck'])).toEqual(['deck', 'deck'])
+  it('keeps a later card in the corner until its slot comes up', () => {
+    expect(steps(1000)[1]).toEqual({ place: 'deck' })
+    expect(steps(1140)[1]).toEqual({ place: 'deck' })
   })
 
-  it('does not flicker when the scroll wavers around the docking point', () => {
-    expect(places(850, ['hero', 'hero'])).toEqual(['hero', 'hero'])
-    expect(places(850, ['deck', 'deck'])).toEqual(['deck', 'deck'])
-    expect(places(839, ['deck', 'deck'])).toEqual(['hero', 'hero'])
+  it('raises a waiting card as its slot scrolls up, then lands it', () => {
+    expect(steps(1300)[1]).toEqual({
+      place: 'flying',
+      from: 'deck',
+      to: 'slot',
+      progress: 0.5,
+    })
+    expect(steps(1460)[1]).toEqual({ place: 'slot' })
   })
 
-  it('flies straight to the slot on a screen tall enough to see both', () => {
+  it('never starts a flight above the top of the page', () => {
     expect(
-      getDeckPlaces({
-        scrollTop: 100,
-        viewportHeight: 1600,
-        stackTop: 1000,
-        slotTops: [1200],
-        previous: [],
+      getDeckSteps({
+        scrollTop: 0,
+        viewportHeight: 800,
+        stackTop: 100,
+        slotTops: [900],
       }),
-    ).toEqual(['slot'])
+    ).toEqual([{ place: 'hero' }])
   })
 })
 
-describe('isScrollJump', () => {
-  it('treats restored or anchored positions as a jump, not as scrolling', () => {
-    expect(isScrollJump(0, 1100, 800)).toBe(true)
-    expect(isScrollJump(1100, 0, 800)).toBe(true)
-    expect(isScrollJump(1000, 1120, 800)).toBe(false)
+describe('mixPose', () => {
+  const from = { x: 0, y: 100, width: 300, rotate: -8 }
+  const to = { x: 200, y: 500, width: 100, rotate: 0 }
+
+  it('starts and ends exactly on the two poses', () => {
+    expect(mixPose(from, to, 0)).toEqual(from)
+    expect(mixPose(from, to, 1)).toEqual(to)
+  })
+
+  it('eases in and out between them', () => {
+    expect(mixPose(from, to, 0.5)).toEqual({
+      x: 100,
+      y: 300,
+      width: 200,
+      rotate: -4,
+    })
+    // A quarter of the scroll is less than a quarter of the way.
+    expect(mixPose(from, to, 0.25).x).toBeCloseTo(31.25)
   })
 })

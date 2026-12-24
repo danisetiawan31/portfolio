@@ -5,9 +5,10 @@ import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { type Project } from '@/lib/supabase/queries/projects'
 import {
-  getDeckPlaces,
-  isScrollJump,
-  type DeckPlace,
+  getDeckSteps,
+  mixPose,
+  type DeckStep,
+  type Pose,
 } from '@/lib/utils/card-deck'
 import { layoutPosition } from './use-card-flight'
 
@@ -24,14 +25,13 @@ const DOCKED = [
 ]
 const DOCKED_SCALE = 0.42 // of the grid thumbnail
 
-const FLIGHT = { duration: 600, easing: 'cubic-bezier(0.35, 0.1, 0.2, 1)' }
-const STAGGER = 30
-
-const SHADOW: Record<DeckPlace, string> = {
-  hero: '0 24px 80px rgba(0,0,0,0.14)',
+const SHADOW = {
   deck: '0 10px 24px rgba(0,0,0,0.2)',
   slot: 'none',
+  flying: '0 24px 80px rgba(0,0,0,0.14)',
 }
+
+type Flight = Extract<DeckStep, { place: 'flying' }>
 
 function subscribe(notify: () => void) {
   const query = window.matchMedia(PHONE_WITH_MOTION)
@@ -47,8 +47,8 @@ export function usePhoneDeck() {
   )
 }
 
-// How the element looks right now, a running animation included.
-function readPose(element: HTMLElement) {
+// How an element looks on screen, its CSS transform included.
+function readPose(element: HTMLElement): Pose {
   const box = element.getBoundingClientRect()
   const { transform } = getComputedStyle(element)
   const matrix = new DOMMatrixReadOnly(
@@ -62,48 +62,77 @@ function readPose(element: HTMLElement) {
   }
 }
 
-// Lays a card out for a place and returns the transform it rests with there.
-function settleInto(
+// Where a slot is on screen. Read from the layout, so the grid's reveal
+// animation does not move the number.
+function slotPose(slot: HTMLElement): Pose {
+  const { left, top } = layoutPosition(slot)
+  return {
+    x: left + slot.offsetWidth / 2 - window.scrollX,
+    y: top + slot.offsetHeight / 2 - window.scrollY,
+    width: slot.offsetWidth,
+    rotate: 0,
+  }
+}
+
+// Lays a card out where it waits: in the corner of the screen, or on its slot.
+// Both stay put without any script while the page scrolls.
+function rest(
   card: HTMLElement,
-  place: DeckPlace,
+  place: 'deck' | 'slot',
   index: number,
-  hero: HTMLElement,
   slot: HTMLElement,
 ) {
   const fan = DOCKED[index]
-  if (place === 'deck') {
-    Object.assign(card.style, {
-      position: 'fixed',
-      left: `${24 + fan.x}px`,
-      top: 'auto',
-      bottom: `calc(${16 - fan.y}px + env(safe-area-inset-bottom))`,
-      width: `${slot.offsetWidth * DOCKED_SCALE}px`,
-      height: `${slot.offsetHeight * DOCKED_SCALE}px`,
-      borderRadius: '7px',
-      boxShadow: SHADOW.deck,
-    })
-    return `rotate(${fan.rotate}deg)`
-  }
+  const { left, top } = layoutPosition(slot)
+  Object.assign(
+    card.style,
+    { display: 'block', boxShadow: SHADOW[place] },
+    place === 'deck'
+      ? {
+          position: 'fixed',
+          left: `${24 + fan.x}px`,
+          top: 'auto',
+          bottom: `calc(${16 - fan.y}px + env(safe-area-inset-bottom))`,
+          width: `${slot.offsetWidth * DOCKED_SCALE}px`,
+          height: `${slot.offsetHeight * DOCKED_SCALE}px`,
+          borderRadius: '7px',
+          transform: `rotate(${fan.rotate}deg)`,
+        }
+      : {
+          position: 'absolute',
+          left: `${left}px`,
+          top: `${top}px`,
+          bottom: 'auto',
+          width: `${slot.offsetWidth}px`,
+          height: `${slot.offsetHeight}px`,
+          borderRadius: '16px',
+          transform: 'none',
+        },
+  )
+}
 
-  const target = place === 'slot' ? slot : hero
-  const { left, top } = layoutPosition(target)
+// Draws a card part-way, at slot size and scaled down to the size it has there.
+// It sits in the page, so it also moves with the scroll between two draws.
+function fly(card: HTMLElement, pose: Pose, slot: HTMLElement) {
+  const { offsetWidth: width, offsetHeight: height } = slot
   Object.assign(card.style, {
+    display: 'block',
     position: 'absolute',
-    left: `${left}px`,
-    top: `${top}px`,
+    left: '0px',
+    top: '0px',
     bottom: 'auto',
-    width: `${target.offsetWidth}px`,
-    height: `${target.offsetHeight}px`,
+    width: `${width}px`,
+    height: `${height}px`,
     borderRadius: '16px',
-    boxShadow: SHADOW[place],
+    boxShadow: SHADOW.flying,
+    transform: `translate(${pose.x + window.scrollX - width / 2}px, ${pose.y + window.scrollY - height / 2}px) rotate(${pose.rotate}deg) scale(${pose.width / width})`,
   })
-  return place === 'slot' ? 'none' : getComputedStyle(hero).transform
 }
 
 /**
  * Moves the cards between the hero stack, a small docked stack and the grid.
- * Each change of place is one transform animation, so nothing is computed per
- * frame while the page scrolls.
+ * A card's position comes from the scroll position alone, so it moves with the
+ * finger, stops with it, and retraces its path on the way back.
  */
 function useCardDeck(
   cardRefs: RefObject<(HTMLDivElement | null)[]>,
@@ -111,78 +140,50 @@ function useCardDeck(
   count: number,
 ) {
   useEffect(() => {
-    const flights: (Animation | undefined)[] = []
     let heroes: HTMLElement[] = []
     let slots: HTMLElement[] = []
-    let places: DeckPlace[] = []
+    let corner: Pose[] = []
+    let places: DeckStep['place'][] = []
     let stackTop = 0
     let slotTops: number[] = []
     let frame = 0
-    let lastScroll: number | undefined
 
-    const move = (index: number, place: DeckPlace, animate: boolean) => {
-      const card = cardRefs.current[index]
-      const hero = heroes[index]
-      const slot = slots[index]
-      if (!card) return
-
-      const from = readPose((places[index] ?? 'hero') === 'hero' ? hero : card)
-      flights[index]?.cancel()
-      card.style.display = 'block'
-      hero.style.visibility = 'hidden'
-
-      const resting = settleInto(card, place, index, hero, slot)
-      // Back in the hero, the real hero card takes over again.
-      const handOver = () => {
-        if (place !== 'hero') return
-        card.style.display = 'none'
-        hero.style.visibility = ''
-      }
-
-      if (!animate) {
-        card.style.transform = resting
-        handOver()
-        return
-      }
-
-      card.style.transform = 'none'
-      const layout = readPose(card)
-      card.style.transform = resting
-
-      const flight = card.animate(
-        [
-          {
-            transform: `translate(${from.x - layout.x}px, ${from.y - layout.y}px) rotate(${from.rotate}deg) scale(${from.width / layout.width})`,
-          },
-          { transform: resting },
-        ],
-        { ...FLIGHT, delay: index * STAGGER, fill: 'backwards' },
-      )
-      flight.onfinish = handOver
-      flights[index] = flight
+    const poseAt = (
+      place: Flight['from'] | Flight['to'],
+      index: number,
+    ): Pose => {
+      if (place === 'deck') return corner[index]
+      return place === 'hero' ? readPose(heroes[index]) : slotPose(slots[index])
     }
 
-    const sync = () => {
+    const draw = () => {
       if (slots.length === 0) return
-      const { scrollY, innerHeight } = window
-      // Nothing to replay on the first look, or when the position was restored
-      // (back navigation, reload) or jumped to an anchor.
-      const animate =
-        lastScroll !== undefined &&
-        !isScrollJump(lastScroll, scrollY, innerHeight)
-      lastScroll = scrollY
-
-      const next = getDeckPlaces({
-        scrollTop: scrollY,
-        viewportHeight: innerHeight,
+      const steps = getDeckSteps({
+        scrollTop: window.scrollY,
+        viewportHeight: window.innerHeight,
         stackTop,
         slotTops,
-        previous: places,
       })
-      next.forEach((place, index) => {
-        if (place !== (places[index] ?? 'hero')) move(index, place, animate)
+      steps.forEach((step, index) => {
+        const card = cardRefs.current[index]
+        if (!card) return
+        const hero = heroes[index]
+        // The real hero card shows until its copy takes off.
+        hero.style.visibility = step.place === 'hero' ? '' : 'hidden'
+
+        if (step.place === 'flying') {
+          const pose = mixPose(
+            poseAt(step.from, index),
+            poseAt(step.to, index),
+            step.progress,
+          )
+          fly(card, pose, slots[index])
+        } else if (step.place !== places[index]) {
+          if (step.place === 'hero') card.style.display = 'none'
+          else rest(card, step.place, index, slots[index])
+        }
+        places[index] = step.place
       })
-      places = next
     }
 
     const measure = () => {
@@ -193,7 +194,7 @@ function useCardDeck(
         const slot = document.querySelector<HTMLElement>(
           `[data-flight-slot="${index}"]`,
         )
-        if (!hero || !slot) return
+        if (!hero || !slot || !cardRefs.current[index]) return
         foundHeroes.push(hero)
         foundSlots.push(slot)
       }
@@ -206,19 +207,14 @@ function useCardDeck(
       slots.forEach((slot) => {
         slot.style.opacity = '0'
       })
-      // Cards at rest follow the layout when images or fonts shift it.
-      places.forEach((place, index) => {
-        const card = cardRefs.current[index]
-        if (!card || place === 'hero') return
-        card.style.transform = settleInto(
-          card,
-          place,
-          index,
-          heroes[index],
-          slots[index],
-        )
+      // The screen or the layout changed: note the corner again and redraw all.
+      corner = slots.map((slot, index) => {
+        const card = cardRefs.current[index]!
+        rest(card, 'deck', index, slot)
+        return readPose(card)
       })
-      sync()
+      places = []
+      draw()
     }
 
     const remeasure = () => {
@@ -228,14 +224,13 @@ function useCardDeck(
     const observer = new ResizeObserver(remeasure)
     observer.observe(document.body)
     window.addEventListener('resize', remeasure)
-    window.addEventListener('scroll', sync, { passive: true })
+    window.addEventListener('scroll', draw, { passive: true })
 
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
       window.removeEventListener('resize', remeasure)
-      window.removeEventListener('scroll', sync)
-      flights.forEach((flight) => flight?.cancel())
+      window.removeEventListener('scroll', draw)
       heroes.forEach((hero) => {
         hero.style.visibility = ''
       })
@@ -270,7 +265,7 @@ export function MobileCardDeck({
           }}
           data-deck-card={index}
           style={{ zIndex: 40 - index }}
-          className="pointer-events-none hidden overflow-hidden border border-zinc-200/60 bg-white transition-shadow duration-300 dark:border-zinc-800/60 dark:bg-zinc-950"
+          className="pointer-events-none hidden overflow-hidden border border-zinc-200/60 bg-white will-change-transform dark:border-zinc-800/60 dark:bg-zinc-950"
         >
           {project.thumbnail_url && (
             <Image
