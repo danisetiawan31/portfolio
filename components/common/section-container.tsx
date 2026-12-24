@@ -17,7 +17,7 @@ export function SectionContainer({
   as: Tag = 'section',
 }: SectionContainerProps) {
   return (
-    <Tag id={id} className={cn('py-20 md:py-28', className)}>
+    <Tag id={id} className={cn('scroll-mt-6 py-12 md:py-16', className)}>
       <div className="mx-auto max-w-6xl px-6 sm:px-8 lg:px-12">{children}</div>
     </Tag>
   )
