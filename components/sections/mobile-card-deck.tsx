@@ -1,6 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
+import {
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+  type ComponentProps,
+  type RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { type Project } from '@/lib/supabase/queries/projects'
@@ -74,59 +80,44 @@ function slotPose(slot: HTMLElement): Pose {
   }
 }
 
-// Lays a card out where it waits: in the corner of the screen, or on its slot.
-// Both stay put without any script while the page scrolls.
-function rest(
-  card: HTMLElement,
-  place: 'deck' | 'slot',
-  index: number,
-  slot: HTMLElement,
-) {
-  const fan = DOCKED[index]
-  const { left, top } = layoutPosition(slot)
-  Object.assign(
-    card.style,
-    { display: 'block', boxShadow: SHADOW[place] },
-    place === 'deck'
-      ? {
-          position: 'fixed',
-          left: `${24 + fan.x}px`,
-          top: 'auto',
-          bottom: `calc(${16 - fan.y}px + env(safe-area-inset-bottom))`,
-          width: `${slot.offsetWidth * DOCKED_SCALE}px`,
-          height: `${slot.offsetHeight * DOCKED_SCALE}px`,
-          borderRadius: '7px',
-          transform: `rotate(${fan.rotate}deg)`,
-        }
-      : {
-          position: 'absolute',
-          left: `${left}px`,
-          top: `${top}px`,
-          bottom: 'auto',
-          width: `${slot.offsetWidth}px`,
-          height: `${slot.offsetHeight}px`,
-          borderRadius: '16px',
-          transform: 'none',
-        },
-  )
-}
+// Each card has two copies whose boxes never move while the page scrolls: one
+// in the page and one fixed in the corner. Moving a box counts as a layout
+// shift (CLS), even when nothing seems to jump, so scrolling only changes
+// transform, display and shadow.
 
-// Draws a card part-way, at slot size and scaled down to the size it has there.
-// It sits in the page, so it also moves with the scroll between two draws.
-function fly(card: HTMLElement, pose: Pose, slot: HTMLElement) {
-  const { offsetWidth: width, offsetHeight: height } = slot
+// The copy in the page starts at the document's top left, at slot size.
+function placeInPage(card: HTMLElement, slot: HTMLElement) {
   Object.assign(card.style, {
-    display: 'block',
     position: 'absolute',
     left: '0px',
     top: '0px',
-    bottom: 'auto',
-    width: `${width}px`,
-    height: `${height}px`,
+    width: `${slot.offsetWidth}px`,
+    height: `${slot.offsetHeight}px`,
     borderRadius: '16px',
-    boxShadow: SHADOW.flying,
-    transform: `translate(${pose.x + window.scrollX - width / 2}px, ${pose.y + window.scrollY - height / 2}px) rotate(${pose.rotate}deg) scale(${pose.width / width})`,
   })
+}
+
+// The copy in the corner is complete here; later it is only shown or hidden.
+function placeInCorner(card: HTMLElement, index: number, slot: HTMLElement) {
+  const fan = DOCKED[index]
+  Object.assign(card.style, {
+    display: 'block',
+    position: 'fixed',
+    left: `${24 + fan.x}px`,
+    bottom: `calc(${16 - fan.y}px + env(safe-area-inset-bottom))`,
+    width: `${slot.offsetWidth * DOCKED_SCALE}px`,
+    height: `${slot.offsetHeight * DOCKED_SCALE}px`,
+    borderRadius: '7px',
+    boxShadow: SHADOW.deck,
+    transform: `rotate(${fan.rotate}deg)`,
+  })
+}
+
+// Draws the copy in the page at a pose given in screen coordinates. It then
+// moves with the scroll on its own until the next draw.
+function setPose(card: HTMLElement, pose: Pose, slot: HTMLElement) {
+  const { offsetWidth: width, offsetHeight: height } = slot
+  card.style.transform = `translate(${pose.x + window.scrollX - width / 2}px, ${pose.y + window.scrollY - height / 2}px) rotate(${pose.rotate}deg) scale(${pose.width / width})`
 }
 
 /**
@@ -135,7 +126,8 @@ function fly(card: HTMLElement, pose: Pose, slot: HTMLElement) {
  * finger, stops with it, and retraces its path on the way back.
  */
 function useCardDeck(
-  cardRefs: RefObject<(HTMLDivElement | null)[]>,
+  pageRefs: RefObject<(HTMLDivElement | null)[]>,
+  cornerRefs: RefObject<(HTMLDivElement | null)[]>,
   heroRefs: RefObject<(HTMLElement | null)[]>,
   count: number,
 ) {
@@ -165,11 +157,15 @@ function useCardDeck(
         slotTops,
       })
       steps.forEach((step, index) => {
-        const card = cardRefs.current[index]
-        if (!card) return
-        const hero = heroes[index]
+        const card = pageRefs.current[index]
+        const docked = cornerRefs.current[index]
+        if (!card || !docked) return
+
         // The real hero card shows until its copy takes off.
-        hero.style.visibility = step.place === 'hero' ? '' : 'hidden'
+        heroes[index].style.visibility = step.place === 'hero' ? '' : 'hidden'
+        docked.style.display = step.place === 'deck' ? 'block' : 'none'
+        card.style.display =
+          step.place === 'flying' || step.place === 'slot' ? 'block' : 'none'
 
         if (step.place === 'flying') {
           const pose = mixPose(
@@ -177,10 +173,11 @@ function useCardDeck(
             poseAt(step.to, index),
             step.progress,
           )
-          fly(card, pose, slots[index])
-        } else if (step.place !== places[index]) {
-          if (step.place === 'hero') card.style.display = 'none'
-          else rest(card, step.place, index, slots[index])
+          card.style.boxShadow = SHADOW.flying
+          setPose(card, pose, slots[index])
+        } else if (step.place === 'slot' && places[index] !== 'slot') {
+          card.style.boxShadow = SHADOW.slot
+          setPose(card, slotPose(slots[index]), slots[index])
         }
         places[index] = step.place
       })
@@ -194,7 +191,8 @@ function useCardDeck(
         const slot = document.querySelector<HTMLElement>(
           `[data-flight-slot="${index}"]`,
         )
-        if (!hero || !slot || !cardRefs.current[index]) return
+        const copies = pageRefs.current[index] && cornerRefs.current[index]
+        if (!hero || !slot || !copies) return
         foundHeroes.push(hero)
         foundSlots.push(slot)
       }
@@ -207,11 +205,12 @@ function useCardDeck(
       slots.forEach((slot) => {
         slot.style.opacity = '0'
       })
-      // The screen or the layout changed: note the corner again and redraw all.
+      // The screen or the layout changed: place the copies again and redraw all.
       corner = slots.map((slot, index) => {
-        const card = cardRefs.current[index]!
-        rest(card, 'deck', index, slot)
-        return readPose(card)
+        placeInPage(pageRefs.current[index]!, slot)
+        const docked = cornerRefs.current[index]!
+        placeInCorner(docked, index, slot)
+        return readPose(docked)
       })
       places = []
       draw()
@@ -238,7 +237,33 @@ function useCardDeck(
         slot.style.opacity = ''
       })
     }
-  }, [cardRefs, heroRefs, count])
+  }, [pageRefs, cornerRefs, heroRefs, count])
+}
+
+function CardCopy({
+  thumbnail,
+  zIndex,
+  ...props
+}: ComponentProps<'div'> & { thumbnail: string | null; zIndex: number }) {
+  return (
+    <div
+      {...props}
+      style={{ zIndex }}
+      className="pointer-events-none hidden overflow-hidden border border-zinc-200/60 bg-white will-change-transform dark:border-zinc-800/60 dark:bg-zinc-950"
+    >
+      {thumbnail && (
+        <Image
+          src={thumbnail}
+          alt=""
+          fill
+          loading="eager"
+          // Same as the grid thumbnail, so all copies use one downloaded file.
+          sizes="(max-width: 768px) 100vw, 50vw"
+          className="object-cover"
+        />
+      )}
+    </div>
+  )
 }
 
 export function MobileCardDeck({
@@ -248,8 +273,9 @@ export function MobileCardDeck({
   projects: Project[]
   heroRefs: RefObject<(HTMLElement | null)[]>
 }) {
-  const cardRefs = useRef<(HTMLDivElement | null)[]>([])
-  useCardDeck(cardRefs, heroRefs, projects.length)
+  const pageRefs = useRef<(HTMLDivElement | null)[]>([])
+  const cornerRefs = useRef<(HTMLDivElement | null)[]>([])
+  useCardDeck(pageRefs, cornerRefs, heroRefs, projects.length)
 
   return createPortal(
     // Clips flying cards sideways, so they never widen the page.
@@ -258,27 +284,26 @@ export function MobileCardDeck({
       className="absolute top-0 left-0 h-0 w-full overflow-x-clip"
     >
       {projects.map((project, index) => (
-        <div
+        <CardCopy
           key={project.id}
           ref={(element) => {
-            cardRefs.current[index] = element
+            pageRefs.current[index] = element
           }}
           data-deck-card={index}
-          style={{ zIndex: 40 - index }}
-          className="pointer-events-none hidden overflow-hidden border border-zinc-200/60 bg-white will-change-transform dark:border-zinc-800/60 dark:bg-zinc-950"
-        >
-          {project.thumbnail_url && (
-            <Image
-              src={project.thumbnail_url}
-              alt=""
-              fill
-              loading="eager"
-              // Same as the grid thumbnail, so both use one downloaded file.
-              sizes="(max-width: 768px) 100vw, 50vw"
-              className="object-cover"
-            />
-          )}
-        </div>
+          thumbnail={project.thumbnail_url}
+          zIndex={40 - index}
+        />
+      ))}
+      {projects.map((project, index) => (
+        <CardCopy
+          key={`corner-${project.id}`}
+          ref={(element) => {
+            cornerRefs.current[index] = element
+          }}
+          data-deck-corner={index}
+          thumbnail={project.thumbnail_url}
+          zIndex={40 - index}
+        />
       ))}
     </div>,
     document.body,
