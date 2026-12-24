@@ -50,6 +50,12 @@ const itemVariants: Variants = {
   },
 }
 
+// Text that must be readable in the first paint: it only slides, never hides.
+const textVariants: Variants = {
+  hidden: { y: 20 },
+  visible: { y: 0, transition: { type: 'spring', stiffness: 80, damping: 18 } },
+}
+
 // ── Moving border button wrapper ──────────────────────────────────────────────
 // Renders a conic-gradient that spins around the border.
 function MovingBorderButton({
@@ -147,7 +153,7 @@ export default function HeroClient({
 
           {/* Heading — line 1 static muted, line 2 animated gradient with float */}
           <motion.h1
-            variants={itemVariants}
+            variants={textVariants}
             className="text-[3.5rem] leading-[1.08] font-semibold tracking-tighter sm:text-[4.5rem] lg:text-[5rem]"
           >
             <span className="text-zinc-400/80 dark:text-zinc-500">
@@ -170,7 +176,7 @@ export default function HeroClient({
 
           {/* Subheading */}
           <motion.p
-            variants={itemVariants}
+            variants={textVariants}
             className="max-w-[42ch] text-base leading-relaxed text-zinc-500 dark:text-zinc-400"
           >
             <span className="font-medium text-zinc-800 dark:text-zinc-200">
