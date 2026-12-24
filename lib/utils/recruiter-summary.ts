@@ -61,7 +61,7 @@ ${formattedProjects}
 • Portfolio: ${siteUrl}
 • Resume (CV): ${resolvedCvUrl}
 • GitHub: https://github.com/danisetiawan31
-• LinkedIn: https://linkedin.com/in/danisetiawan31
+• LinkedIn: https://linkedin.com/in/ahmaddhanisetiawan
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 (Disalin dari ${siteUrl.replace(/^https?:\/\//, '')})`
 }
