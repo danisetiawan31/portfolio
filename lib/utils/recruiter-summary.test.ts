@@ -11,6 +11,7 @@ describe('generateRecruiterSummary', () => {
     expect(summary).toContain('AHMAD DHANI SETIAWAN')
     expect(summary).toContain('portfolio-dhani.vercel.app')
     expect(summary).toContain('https://github.com/danisetiawan31')
+    expect(summary).toContain('https://linkedin.com/in/ahmaddhanisetiawan')
   })
 
   it('formats custom projects and skills dynamically', () => {

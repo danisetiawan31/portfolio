@@ -29,7 +29,7 @@ const personJsonLd = {
   },
   sameAs: [
     'https://github.com/danisetiawan31',
-    'https://linkedin.com/in/danisetiawan31',
+    'https://linkedin.com/in/ahmaddhanisetiawan',
   ],
   knowsAbout: [
     'Next.js',

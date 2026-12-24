@@ -5,6 +5,7 @@ import { getPublicProjects } from '@/lib/supabase/queries/projects'
 import { ProjectCard } from './project-card'
 import { SectionContainer } from '@/components/common/section-container'
 import { SectionHeader } from '@/components/common/section-header'
+import { FLIGHT_CARD_COUNT } from '@/lib/utils/card-flight'
 
 // ─── EmptyState ───────────────────────────────────────────────────────────────
 
@@ -38,7 +39,12 @@ export default async function ProjectsSection() {
       ) : (
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 md:gap-x-8 md:gap-y-16">
           {displayProjects.map((project, index) => (
-            <ProjectCard key={project.id} project={project} index={index} />
+            <ProjectCard
+              key={project.id}
+              project={project}
+              index={index}
+              flightSlot={index < FLIGHT_CARD_COUNT ? index : undefined}
+            />
           ))}
         </div>
       )}

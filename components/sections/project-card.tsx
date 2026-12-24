@@ -10,13 +10,20 @@ import { TechBadge } from '@/components/common/tech-badge'
 
 // ─── CardContent (shared, used by both variants) ──────────────────────────────
 
-function CardContent({ project }: { project: Project }) {
+function CardContent({
+  project,
+  flightSlot,
+}: {
+  project: Project
+  flightSlot?: number
+}) {
   return (
     <div className="group flex flex-col gap-4">
       {/* Thumbnail */}
       <Link
         href={`/projects/${project.slug}`}
-        className="border-border/60 relative aspect-[4/3] w-full overflow-hidden rounded-2xl border bg-zinc-100 transition-all duration-300 group-hover:border-violet-500/40 group-hover:shadow-md dark:bg-zinc-800/80"
+        data-flight-slot={flightSlot}
+        className="border-border/60 relative aspect-video w-full overflow-hidden rounded-2xl border bg-zinc-100 transition-all duration-300 group-hover:border-violet-500/40 group-hover:shadow-md dark:bg-zinc-800/80"
       >
         {project.thumbnail_url ? (
           <Image
@@ -34,7 +41,10 @@ function CardContent({ project }: { project: Project }) {
       </Link>
 
       {/* Info Container */}
-      <div className="flex items-start justify-between gap-4 px-1">
+      <div
+        data-flight-caption={flightSlot}
+        className="flex items-start justify-between gap-4 px-1"
+      >
         <div className="flex flex-col gap-2">
           <Link href={`/projects/${project.slug}`}>
             <h3 className="font-heading text-foreground group-hover:text-primary text-lg font-bold transition-colors sm:text-xl">
@@ -67,9 +77,12 @@ function CardContent({ project }: { project: Project }) {
 export function ProjectCard({
   project,
   index,
+  flightSlot,
 }: {
   project: Project
   index: number
+  /** Set when a hero card lands on this thumbnail. */
+  flightSlot?: number
 }) {
   return (
     <motion.div
@@ -82,7 +95,7 @@ export function ProjectCard({
         ease: [0.22, 1, 0.36, 1],
       }}
     >
-      <CardContent project={project} />
+      <CardContent project={project} flightSlot={flightSlot} />
     </motion.div>
   )
 }
