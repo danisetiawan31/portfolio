@@ -8,7 +8,7 @@ import { type Project } from '@/lib/supabase/queries/projects'
 import { getFlightFrame, type FlightGeometry } from '@/lib/utils/card-flight'
 
 // Stack pose of each card, top card first. `fall` is how far it drops when the
-// flight is off (small screens).
+// flight is off and the card is not parked.
 const STACK = [
   { x: 0, y: 0, rotate: -2, zIndex: 30, fall: 320 },
   { x: 40, y: 0, rotate: 4, zIndex: 20, fall: 500 },
@@ -26,6 +26,7 @@ export function HeroCard({
   scroll,
   heroProgress,
   cardRef,
+  parked,
 }: {
   project: Project
   index: number
@@ -33,10 +34,13 @@ export function HeroCard({
   scroll: MotionValue<number>
   heroProgress: MotionValue<number>
   cardRef: (element: HTMLDivElement | null) => void
+  /** Stays put in the stack, so the phone card deck can pick it up. */
+  parked: boolean
 }) {
   const pose = STACK[index]
   const flight = geometry?.cards[index] ? geometry : null
 
+  const drift = (progress: number) => (parked ? 0 : progress)
   const values = [scroll, heroProgress]
   const x = useTransform(values, ([top]: number[]) =>
     flight ? getFlightFrame(index, top, flight, pose).x : pose.x,
@@ -44,7 +48,7 @@ export function HeroCard({
   const y = useTransform(values, ([top, progress]: number[]) =>
     flight
       ? getFlightFrame(index, top, flight, pose).y
-      : pose.y + progress * pose.fall,
+      : pose.y + drift(progress) * pose.fall,
   )
   const rotate = useTransform(values, ([top]: number[]) =>
     flight ? getFlightFrame(index, top, flight, pose).rotate : pose.rotate,
@@ -52,10 +56,10 @@ export function HeroCard({
   const scale = useTransform(values, ([top, progress]: number[]) =>
     flight
       ? getFlightFrame(index, top, flight, pose).scale
-      : 1 - 0.12 * progress,
+      : 1 - 0.12 * drift(progress),
   )
   const opacity = useTransform(values, ([, progress]: number[]) =>
-    flight ? 1 : fadeOut(progress),
+    flight ? 1 : fadeOut(drift(progress)),
   )
   const boxShadow = useTransform(values, ([top]: number[]) => {
     const lift = flight ? getFlightFrame(index, top, flight, pose).lift : 1
@@ -115,7 +119,7 @@ export function HeroCard({
             alt={project.title}
             fill
             priority={index === 0}
-            sizes="(max-width: 768px) 90vw, 40vw"
+            sizes="(max-width: 768px) 100vw, 40vw"
             className="object-cover transition-transform duration-500 hover:scale-105"
           />
         ) : (

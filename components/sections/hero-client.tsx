@@ -15,6 +15,7 @@ import { type Skill } from '@/lib/supabase/queries/skills'
 import { RecruiterSummaryButton } from '@/components/common/recruiter-summary-button'
 import { FLIGHT_CARD_COUNT } from '@/lib/utils/card-flight'
 import { HeroCard } from './hero-card'
+import { MobileCardDeck, usePhoneDeck } from './mobile-card-deck'
 import { useCardFlight } from './use-card-flight'
 
 // ── Data ────────────────────────────────────────────────────────────────────
@@ -106,6 +107,7 @@ export default function HeroClient({
   const cardRefs = useRef<(HTMLDivElement | null)[]>([])
   const geometry = useCardFlight(cardRefs)
   const flying = geometry !== null
+  const phoneDeck = usePhoneDeck()
 
   // A page opened half way down must not replay the flight from the top.
   useEffect(() => {
@@ -297,6 +299,7 @@ export default function HeroClient({
                     cardRef={(element) => {
                       cardRefs.current[index] = element
                     }}
+                    parked={phoneDeck}
                   />
                 ))}
               </div>
@@ -304,6 +307,9 @@ export default function HeroClient({
           </div>
         )}
       </div>
+      {phoneDeck && displayProjects.length > 0 && (
+        <MobileCardDeck projects={displayProjects} heroRefs={cardRefs} />
+      )}
     </section>
   )
 }

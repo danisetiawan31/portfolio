@@ -10,7 +10,7 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 
 // Position from the layout tree, so CSS transforms (ours and the grid's reveal
 // animation) do not move the numbers.
-function layoutPosition(element: HTMLElement) {
+export function layoutPosition(element: HTMLElement) {
   let left = 0
   let top = 0
   let node: HTMLElement | null = element
