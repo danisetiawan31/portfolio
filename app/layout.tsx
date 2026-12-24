@@ -1,6 +1,7 @@
 // app/layout.tsx
 import type { Metadata } from 'next'
 import { Inter, Geist_Mono } from 'next/font/google'
+import { Analytics } from '@vercel/analytics/next'
 import { Providers } from '@/components/providers'
 import ClickSpark from '@/components/ui/click-spark'
 import { ChatWidget } from '@/components/ai/chat-widget'
@@ -139,6 +140,7 @@ export default function RootLayout({
           <ChatWidget />
           <Toaster position="top-right" richColors />
         </Providers>
+        <Analytics />
       </body>
     </html>
   )

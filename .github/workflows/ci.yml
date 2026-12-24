@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# No secrets needed: unit tests mock external services. The production build
+# and E2E tests need live credentials, so Vercel covers the build on deploy.
+jobs:
+  check:
+    name: Lint, type check, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      # Generates next-env.d.ts and route types, which are not committed.
+      - run: npx next typegen
+      - run: npx tsc --noEmit
+      - run: npm test
