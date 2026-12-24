@@ -1,16 +1,9 @@
 // components/sections/hero-clients.tsx
 'use client'
 
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import Image from 'next/image'
-import Link from 'next/link'
-import {
-  motion,
-  useScroll,
-  useTransform,
-  useSpring,
-  type Variants,
-} from 'framer-motion'
+import { motion, useScroll, useSpring, type Variants } from 'framer-motion'
 import { Download } from 'lucide-react'
 import {
   Marquee,
@@ -20,6 +13,9 @@ import {
 import { type Project } from '@/lib/supabase/queries/projects'
 import { type Skill } from '@/lib/supabase/queries/skills'
 import { RecruiterSummaryButton } from '@/components/common/recruiter-summary-button'
+import { FLIGHT_CARD_COUNT } from '@/lib/utils/card-flight'
+import { HeroCard } from './hero-card'
+import { useCardFlight } from './use-card-flight'
 
 // ── Data ────────────────────────────────────────────────────────────────────
 const techStackLogos = [
@@ -100,25 +96,29 @@ export default function HeroClient({
     damping: 20,
   })
 
-  // ── Hero card transforms ───────────────────────────────────────────────────
-  const y1 = useTransform(smoothProgress, [0, 1], [0, 700]) // Bottom card
-  const y2 = useTransform(smoothProgress, [0, 1], [0, 500]) // Middle card
-  const y3 = useTransform(smoothProgress, [0, 1], [0, 320]) // Top card
-  const yTransforms = [y3, y2, y1] // Index 0 (Project A) gets y3
+  // ── Project cards flying to the grid ───────────────────────────────────────
+  const { scrollY } = useScroll()
+  const flightScroll = useSpring(scrollY, {
+    stiffness: 300,
+    damping: 35,
+    mass: 0.5,
+  })
+  const cardRefs = useRef<(HTMLDivElement | null)[]>([])
+  const geometry = useCardFlight(cardRefs)
+  const flying = geometry !== null
 
-  const opacity = useTransform(smoothProgress, [0.45, 0.85], [1, 0])
-  const scale = useTransform(smoothProgress, [0, 1], [1, 0.88])
+  // A page opened half way down must not replay the flight from the top.
+  useEffect(() => {
+    if (flying) flightScroll.jump(window.scrollY)
+  }, [flying, flightScroll])
 
-  const heroCardStyles = [
-    { rotate: -2, x: 0, zIndex: 30 }, // Index 0 (Project A) -> Top
-    { rotate: 4, x: 40, zIndex: 20 }, // Index 1 (Project B) -> Middle
-    { rotate: -6, x: -60, zIndex: 10 }, // Index 2 (Project C) -> Bottom
-  ]
-
-  const displayProjects = projects.slice(0, 3)
+  const displayProjects = projects.slice(0, FLIGHT_CARD_COUNT)
 
   return (
-    <section id="hero" className="relative w-full overflow-hidden">
+    <section
+      id="hero"
+      className={`relative w-full ${flying ? 'overflow-x-clip' : 'overflow-hidden'}`}
+    >
       <div
         ref={containerRef}
         className="relative mx-auto flex min-h-[60vh] max-w-7xl flex-col items-center justify-between gap-12 px-6 pt-20 lg:flex-row lg:items-start lg:pt-16"
@@ -284,45 +284,20 @@ export default function HeroClient({
 
             {/* Project Stack */}
             <div className="relative w-full flex-1">
-              <div className="absolute inset-0 flex items-center justify-center">
-                {displayProjects.map((project, idx) => (
-                  <motion.div
+              {/* Raise with `bottom`, not a transform: the card flight reads layout positions. */}
+              <div className="absolute inset-0 flex items-center justify-center lg:bottom-32">
+                {displayProjects.map((project, index) => (
+                  <HeroCard
                     key={project.id}
-                    style={{
-                      y: yTransforms[idx % 3],
-                      opacity,
-                      scale,
-                      rotate: heroCardStyles[idx % 3].rotate,
-                      x: heroCardStyles[idx % 3].x,
-                      zIndex: heroCardStyles[idx % 3].zIndex,
+                    project={project}
+                    index={index}
+                    geometry={geometry}
+                    scroll={flightScroll}
+                    heroProgress={smoothProgress}
+                    cardRef={(element) => {
+                      cardRefs.current[index] = element
                     }}
-                    className="absolute aspect-video w-[88%] overflow-hidden rounded-2xl border border-zinc-200/60 bg-white shadow-[0_24px_80px_rgba(0,0,0,0.14)] sm:w-[80%] dark:border-zinc-800/60 dark:bg-zinc-950"
-                  >
-                    <Link
-                      href={`/projects/${project.slug}`}
-                      className="relative block h-full w-full"
-                    >
-                      {project.thumbnail_url ? (
-                        <Image
-                          src={project.thumbnail_url}
-                          alt={project.title}
-                          fill
-                          priority={idx === 0}
-                          sizes="(max-width: 768px) 90vw, 40vw"
-                          className="object-cover transition-transform duration-500 hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center bg-zinc-50 transition-colors hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800">
-                          <span className="text-sm font-semibold text-zinc-600 dark:text-zinc-400">
-                            {project.title}
-                          </span>
-                          <span className="mt-1 text-xs text-zinc-400 dark:text-zinc-600">
-                            Preview
-                          </span>
-                        </div>
-                      )}
-                    </Link>
-                  </motion.div>
+                  />
                 ))}
               </div>
             </div>
