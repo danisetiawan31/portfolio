@@ -11,6 +11,11 @@ export type ChatMessage = {
   createdAt: Date
 }
 
+const GENERIC_ERROR = 'Gagal terhubung dengan asisten AI. Silakan coba lagi.'
+
+/** Error whose message was written for visitors and is safe to display. */
+class ChatError extends Error {}
+
 export function useAIChat() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
@@ -49,7 +54,17 @@ export function useAIChat() {
 
       const assistantMessageId = `assistant-${Date.now()}`
       const newMessages = [...messages, userMessage]
-      setMessages(newMessages)
+      // The empty assistant message shows the typing indicator while the
+      // server waits for the model's first token.
+      setMessages([
+        ...newMessages,
+        {
+          id: assistantMessageId,
+          role: 'assistant',
+          content: '',
+          createdAt: new Date(),
+        },
+      ])
       setIsLoading(true)
 
       const controller = new AbortController()
@@ -72,25 +87,12 @@ export function useAIChat() {
 
         if (!response.ok) {
           const errData = await response.json().catch(() => ({}))
-          throw new Error(
-            errData.error || `Server responded with status ${response.status}`,
-          )
+          throw new ChatError(errData.error || GENERIC_ERROR)
         }
 
         if (!response.body) {
-          throw new Error('ReadableStream not supported in response.')
+          throw new ChatError(GENERIC_ERROR)
         }
-
-        // Initialize empty assistant message placeholder
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: assistantMessageId,
-            role: 'assistant',
-            content: '',
-            createdAt: new Date(),
-          },
-        ])
 
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
@@ -112,15 +114,15 @@ export function useAIChat() {
           )
         }
       } catch (err: unknown) {
+        // Drop the placeholder when no answer arrived (error or stop).
+        setMessages((prev) =>
+          prev.filter((m) => m.id !== assistantMessageId || m.content),
+        )
         if (err instanceof Error && err.name === 'AbortError') {
           // User aborted generation — silent
           return
         }
-        const errorMessage =
-          err instanceof Error
-            ? err.message
-            : 'Gagal terhubung dengan asisten AI. Silakan coba lagi.'
-        setError(errorMessage)
+        setError(err instanceof ChatError ? err.message : GENERIC_ERROR)
       } finally {
         setIsLoading(false)
         abortControllerRef.current = null

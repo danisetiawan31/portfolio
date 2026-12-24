@@ -1,9 +1,18 @@
 // app/api/contact/route.ts
 
 import { Resend } from 'resend'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
+import { createRateLimiter, getClientIp } from '@/lib/ratelimit'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
+
+const checkContactRateLimit = createRateLimiter({
+  prefix: 'portfolio:ratelimit:contact',
+  limit: 5,
+  windowMinutes: 10,
+})
+
+const SEND_FAILED = 'Failed to send message. Please try again later.'
 
 type ContactBody = {
   name: string
@@ -16,7 +25,7 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   let body: ContactBody
 
   try {
@@ -45,8 +54,23 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  // Only valid submissions count, so form mistakes never lock a visitor out.
+  const rateLimit = await checkContactRateLimit(getClientIp(req.headers))
+
+  if (!rateLimit.success) {
+    const retryAfter = Math.max(
+      1,
+      Math.ceil((rateLimit.reset - Date.now()) / 1000),
+    )
+    return NextResponse.json(
+      { error: 'Too many messages. Please try again in a few minutes.' },
+      { status: 429, headers: { 'Retry-After': String(retryAfter) } },
+    )
+  }
+
   try {
-    await resend.emails.send({
+    // Resend reports API failures in the result instead of throwing.
+    const { error } = await resend.emails.send({
       from: 'Portfolio Contact <onboarding@resend.dev>',
       to: 'dnistwn31@gmail.com',
       subject: `[Portfolio] ${subject}`,
@@ -61,12 +85,11 @@ export async function POST(req: NextRequest) {
       replyTo: email,
     })
 
+    if (error) throw error
+
     return NextResponse.json({ success: true })
   } catch (err) {
     console.error('[/api/contact]', err)
-    return NextResponse.json(
-      { error: 'Failed to send message. Please try again later.' },
-      { status: 500 },
-    )
+    return NextResponse.json({ error: SEND_FAILED }, { status: 500 })
   }
 }

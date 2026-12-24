@@ -8,6 +8,11 @@ import CertificatesSection from '@/components/sections/certificates'
 import ContactSection from '@/components/sections/contact'
 import Footer from '@/components/layout/footer'
 
+// Public data only, so serve a cached page. Admin actions call revalidatePath('/');
+// the hourly revalidation picks up changes made directly in the database.
+export const dynamic = 'force-static'
+export const revalidate = 3600
+
 const siteUrl =
   process.env.NEXT_PUBLIC_SITE_URL || 'https://portfolio-dhani.vercel.app'
 
