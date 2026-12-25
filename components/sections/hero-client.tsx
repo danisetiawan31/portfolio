@@ -208,7 +208,7 @@ export default function HeroClient({
           {/* CTA Buttons */}
           <motion.div
             variants={itemVariants}
-            className="flex flex-wrap items-center gap-3"
+            className="flex flex-wrap items-center gap-2 sm:gap-3"
           >
             {/* Download CV — moving border wrapper */}
             <MovingBorderButton>
@@ -217,10 +217,11 @@ export default function HeroClient({
                 download={cvFileName || 'CV_Ahmad_Dhani_Setiawan.pdf'}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-label="Download CV"
                 whileHover={{ scale: 1.03 }}
                 whileTap={{ scale: 0.97 }}
                 transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                className="group relative flex items-center gap-2 overflow-hidden rounded-full bg-white px-6 py-3.5 shadow-[0_4px_24px_rgba(0,0,0,0.08)] dark:bg-zinc-950"
+                className="group relative flex items-center gap-2 overflow-hidden rounded-full bg-white px-6 py-3.5 shadow-[0_4px_24px_rgba(0,0,0,0.08)] max-[359px]:px-3.5 max-sm:py-3 min-[360px]:max-sm:px-5 dark:bg-zinc-950"
               >
                 {/* shine sweep */}
                 <span
@@ -229,7 +230,8 @@ export default function HeroClient({
                 />
                 <Download className="relative h-[18px] w-[18px] text-zinc-900 dark:text-zinc-100" />
                 <span className="relative text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  Download CV
+                  {/* shorter on phones so the three buttons share one row */}
+                  <span className="hidden sm:inline">Download </span>CV
                 </span>
               </motion.a>
             </MovingBorderButton>
@@ -240,6 +242,7 @@ export default function HeroClient({
                 projects={projects}
                 skills={skills}
                 cvUrl={cvUrl}
+                className="max-[359px]:px-3.5 max-sm:py-3 min-[360px]:max-sm:px-5"
               />
             </MovingBorderButton>
 
@@ -253,7 +256,7 @@ export default function HeroClient({
                 whileHover={{ scale: 1.06 }}
                 whileTap={{ scale: 0.95 }}
                 transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                className="flex h-[46px] w-[46px] items-center justify-center rounded-full bg-white backdrop-blur-sm dark:bg-zinc-950"
+                className="flex h-[46px] w-[46px] items-center justify-center rounded-full bg-white backdrop-blur-sm max-sm:h-11 max-sm:w-11 dark:bg-zinc-950"
               >
                 <Image
                   src="/icons/github.svg"
